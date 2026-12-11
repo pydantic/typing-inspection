@@ -333,21 +333,21 @@ class AnnotationSource(IntEnum):
     @property
     def allowed_qualifiers(self) -> set[Qualifier]:
         """The allowed [type qualifiers][type qualifier] for this annotation source."""
-        # TODO use a match statement when Python 3.9 support is dropped.
-        if self is AnnotationSource.ASSIGNMENT_OR_VARIABLE:
-            return {'final'}
-        elif self is AnnotationSource.CLASS:
-            return {'final', 'class_var'}
-        elif self is AnnotationSource.DATACLASS:
-            return {'final', 'class_var', 'init_var'}
-        elif self is AnnotationSource.TYPED_DICT:
-            return {'required', 'not_required', 'read_only'}
-        elif self in (AnnotationSource.NAMED_TUPLE, AnnotationSource.FUNCTION, AnnotationSource.BARE):
-            return set()
-        elif self is AnnotationSource.ANY:
-            return _all_qualifiers
-        else:  # pragma: no cover
-            assert_never(self)
+        match self:
+            case AnnotationSource.ASSIGNMENT_OR_VARIABLE:
+                return {'final'}
+            case AnnotationSource.CLASS:
+                return {'final', 'class_var'}
+            case AnnotationSource.DATACLASS:
+                return {'final', 'class_var', 'init_var'}
+            case AnnotationSource.TYPED_DICT:
+                return {'required', 'not_required', 'read_only'}
+            case AnnotationSource.NAMED_TUPLE | AnnotationSource.FUNCTION | AnnotationSource.BARE:
+                return set()
+            case AnnotationSource.ANY:
+                return _all_qualifiers
+            case _:  # pragma: no cover
+                assert_never(self)
 
 
 class ForbiddenQualifier(Exception):
