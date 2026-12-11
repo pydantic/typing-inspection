@@ -1,13 +1,25 @@
+"""Introspection utilities related to type parameters ([`TypeVar`][typing.TypeVar], [`TypeVarTuple`][typing.TypeVarTuple] and [`ParamSpec`][typing.ParamSpec] objects)."""
 
 import sys
 from types import SimpleNamespace
 from typing import Any, cast
 
-from ._types import GenericAliasLike, TypeVarLike, HasParameters, ParameterExpr
+from typing_extensions import NoDefault, ParamSpec, TypeAliasType, get_origin
 
 from typing_inspection import typing_objects
 
-from typing_extensions import NoDefault, ParamSpec, TypeAliasType, get_origin
+from ._types import GenericAliasLike, HasParameters, ParameterExpr, ParameterizedAnnotationExpr, TypeVarLike
+
+__all__ = (
+    'GenericAliasLike',
+    'HasParameters',
+    'ParameterExpr',
+    'ParameterizedAnnotationExpr',
+    'TypeVarLike',
+    'alias_substitutions',
+    'get_default',
+)
+
 
 def get_default(t: TypeVarLike, /) -> Any:
     """Get the default value of a type parameter, if it exists.
@@ -40,7 +52,16 @@ def alias_substitutions(
 ) -> dict[TypeVarLike, Any]:
     """Map the type parameters of the alias' origin to the alias' arguments.
 
-    In the general case, the alias is assumed to be valid. Otherwise, a [`ValueError`] is raised if arguments
+    - [`TypeVar`][typing.TypeVar] parameters are mapped to a type (e.g. `int`)
+    - [`TypeVarTuple`][typing.TypeVarTuple] parameters are mapped to the tuple of the packed
+        arguments (e.g. `(int, str)`).
+    - [`ParamSpec`][typing.ParamSpec] parameters are mapped to a tuple of the parameter expression's types,
+      the [ellipsis][] or a [`Concatenate`][typing.Concatenate] form (e.g. `(int, str)` or `Concatenate[int, P]`).
+
+    The type parameters can also be mapped to other type parameters (e.g. with `type A[T1, T2] = dict[T1, T2]` and
+    `alias = A[int, T2]`).
+
+    In the general case, the alias is assumed to be valid. Otherwise, a [`ValueError`][] is raised if arguments
     can't be matched against parameters.
 
     Args:
@@ -62,15 +83,17 @@ def alias_substitutions(
 
     Returns:
         A mapping of each type parameter to its argument, in declaration order.
-            [`TypeVarTuple`][typing.TypeVarTuple] parameters are mapped to the tuple of the packed
-            arguments, and [`ParamSpec`][typing.ParamSpec] parameters to a tuple of the parameter
-            expression's types (or an ellipsis, a `ParamSpec` or a `Concatenate` form).
 
     Example:
         ```pycon
-        >>> class A[**P]: ...
-        >>> type B[**P] = A[P]
-        >>> alias_substitutions(A[int, str]) == alias_substitutions(B[int, str]) == {P: (int, str)}
+        >>> class A[T1, T2, *Ts, **P]: ...
+        >>> alias_substitutions(A[int, str, bool, ...])
+        {T1: int, T2: str, Ts: (bool,), P: ...}
+        >>> class B[T1, **P = ...]: ...
+        >>> alias_substitutions(B[int])
+        {T1: int, P: ...}
+        >>> alias_substitutions(B[int, [bool, str]])
+        {T1: int, P: (bool, str)}
         ```
     """
     origin = alias.__origin__
@@ -83,7 +106,7 @@ def alias_substitutions(
         # (see https://github.com/python/cpython/issues/132100).
         # For generic classes, this processing roughly iterates over the parameters of the class and
         # computes new args by doing `args = parameter.__typing_prepare_subst__(cls, args)`.
-        # (see `typing._generic_class_getitem()` in https://github.com/python/cpython/blob/v3.15.0rc1/Lib/typing.py#L1158).
+        # (see `typing._generic_class_getitem()` in https://github.com/python/cpython/blob/v3.15.3/Lib/typing.py#L1158).
         #
         # This `__typing_prepare_subst__()` method handles falling back to the default, doing processing
         # on args, etc. It was introduced in 3.11, so we can't unconditionally use it as we still support 3.10
@@ -95,20 +118,20 @@ def alias_substitutions(
         #   also has a backported `__typing_prepare_subst__()` implementation.
         #
         # Sources:
-        # `typing.TypeVar`: https://github.com/python/cpython/blob/v3.15.0rc1/Objects/typevarobject.c#L779
-        # `typing.ParamSpec`: https://github.com/python/cpython/blob/v3.15.0rc1/Lib/typing.py#L1140
-        # `typing.TypeVarTuple`: https://github.com/python/cpython/blob/v3.15.0rc1/Lib/typing.py#L1090
+        # `typing.TypeVar`: https://github.com/python/cpython/blob/v3.15.3/Objects/typevarobject.c#L779
+        # `typing.ParamSpec`: https://github.com/python/cpython/blob/v3.15.3/Lib/typing.py#L1140
+        # `typing.TypeVarTuple`: https://github.com/python/cpython/blob/v3.15.3/Lib/typing.py#L1090
         #
         # Relying on the stdlib/`typing_extensions` (complex) implementation saves us from vendoring them, however
         # we need to apply a small trick to make it work:
         # Unlike generic classes, `__parameters__` wrap `TypeVarTuple`s in `Unpack[...]` *only* for type aliases:
-        # `type A[*Ts] = ...; A.__parameters__ == (Unpack[Ts],)`.
+        # with `type A[*Ts] = ...`, `A.__parameters__ == (Unpack[Ts],)`.
         # `__type_params__` stores the type parameters as declared, so we use that:
         params = origin.__type_params__
 
-        # This is problematic because the `__typing_prepare_subst__()` are meant for classes, and so they use
-        # `__parameters__` and not `__type_params__` (as it doesn't work with old style classes, e.g. `class A(Generic[T]): ...`).
-        # We define a duck-typed `subst_alias` to "lie" to `__typing_prepare_subst__()`:
+        # This is problematic because the `__typing_prepare_subst__()` methods are meant for classes, and so they use
+        # `__parameters__` and not `__type_params__` (as `__type_params__` is not available on old style classes, e.g.
+        # `class A(Generic[T]): ...`). Thus, we define a duck-typed `subst_alias` to "lie" to `__typing_prepare_subst__()`:
         subst_alias = SimpleNamespace(__parameters__=params)
 
         args = tuple(_unpack_args(*args))
@@ -177,9 +200,9 @@ def _is_default_value(param: TypeVarLike, value: Any, /) -> bool:
     return value is default or value == default
 
 
-def _apply_substitutions(value: Any, substitutions: 'dict[TypeVarLike, Any]', /) -> Any:
+def _apply_substitutions(value: Any, substitutions: dict[TypeVarLike, Any], /) -> Any:
     """Substitute the type parameters appearing in `value` (a default value of a later type parameter)."""
-    from ._parsing import MultiTransformer
+    from .._parsing import MultiTransformer
 
     replacements: dict[Any, Any] = {}
     for param, sub in substitutions.items():
@@ -200,9 +223,10 @@ def _apply_substitutions(value: Any, substitutions: 'dict[TypeVarLike, Any]', /)
 
 # Vendored versions of private `typing` functions:
 
+
 # Vendored version of `typing._is_param_expr()`, adapted to be compatible
 # with both `typing`and `typing_extensions`, and without relying on private constructs.
-# Source: https://github.com/python/cpython/blob/v3.15.0rc1/Lib/typing.py#L210
+# Source: https://github.com/python/cpython/blob/v3.15.3/Lib/typing.py#L210
 def is_param_expr(arg: Any) -> bool:
     return (
         arg is ...  # as in `Callable[..., Any]`
@@ -213,7 +237,7 @@ def is_param_expr(arg: Any) -> bool:
 
 
 # Adapted from `typing._should_unflatten_callable_args()`. See its docstring for more details.
-# Source: https://github.com/python/cpython/blob/v3.15.0rc1/Lib/typing.py#L215.
+# Source: https://github.com/python/cpython/blob/v3.15.3/Lib/typing.py#L215.
 def callable_parameter_expr(args: tuple[Any, ...], /) -> ParameterExpr:
     if len(args) == 2 and is_param_expr(args[0]):
         return args[0]
@@ -222,7 +246,7 @@ def callable_parameter_expr(args: tuple[Any, ...], /) -> ParameterExpr:
 
 # Vendored version of `typing._unpack_args()`, flattening unpacked fixed-length
 # tuples (e.g. `*tuple[int, str]` is expanded to `int, str`).
-# Source: https://github.com/python/cpython/blob/v3.15.0rc1/Lib/typing.py#L356
+# Source: https://github.com/python/cpython/blob/v3.15.3/Lib/typing.py#L356
 def _unpack_args(*args: Any) -> list[Any]:
     newargs: list[Any] = []
     for arg in args:
@@ -238,10 +262,12 @@ if sys.version_info < (3, 11):
     # `__typing_prepare_subst__()` was introduced in 3.11, so on 3.10 the substitution processing
     # of `typing.ParamSpec` instances needs to be backported.
     # Adapted from `typing._paramspec_prepare_subst()`:
-    # https://github.com/python/cpython/blob/v3.15.0rc1/Lib/typing.py#L1140
+    # https://github.com/python/cpython/blob/v3.15.3/Lib/typing.py#L1140
     # Adaptations: the type parameters are taken directly (instead of being fetched from the
     # alias), the default is fetched with `get_default()`, and bare `ValueError`s are raised.
-    def _paramspec_prepare_subst(self: ParamSpec, params: 'tuple[TypeVarLike, ...]', args: 'tuple[Any, ...]') -> 'tuple[Any, ...]':
+    def _paramspec_prepare_subst(
+        self: ParamSpec, params: 'tuple[TypeVarLike, ...]', args: 'tuple[Any, ...]'
+    ) -> 'tuple[Any, ...]':
         i = params.index(self)
         if i == len(args) and not typing_objects.is_nodefault(default := get_default(self)):
             args = (*args, default)
@@ -254,5 +280,5 @@ if sys.version_info < (3, 11):
             args = (args,)
         # Convert lists to tuples to help other libraries cache the results.
         elif isinstance(args[i], list):
-            args = (*args[:i], tuple(args[i]), *args[i+1:])
+            args = (*args[:i], tuple(args[i]), *args[i + 1 :])
         return args

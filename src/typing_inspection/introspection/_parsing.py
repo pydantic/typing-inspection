@@ -1,15 +1,15 @@
-import types
-import sys
+import collections.abc
 import functools
 import operator
-import collections.abc
+import sys
+import types
 from typing import Any, ForwardRef, Literal, Union, cast
 
 from typing_extensions import TypeForm, get_origin
 
-from ._types import ParameterExpr, ParameterizedAnnotationExpr
-from ._utils import callable_parameter_expr
 from typing_inspection import typing_objects
+
+from .type_parameters import ParameterExpr, ParameterizedAnnotationExpr, callable_parameter_expr
 
 
 class TypeHintVisitorException(Exception):
@@ -89,7 +89,6 @@ class TypeHintVisitor:
 
     def visit_forward_expr(self, forward_expr: ForwardRef | str) -> Any:
         raise UnevaluatedTypeHint(forward_expr)
-
 
 
 class TypeHintTransformer(TypeHintVisitor):

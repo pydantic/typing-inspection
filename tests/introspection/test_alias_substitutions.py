@@ -6,7 +6,7 @@ from typing import Any, Callable, Generic
 import pytest
 from typing_extensions import ParamSpec, TypeAliasType, TypeVar, TypeVarTuple, Unpack
 
-from typing_inspection.introspection._utils import alias_substitutions
+from typing_inspection.introspection.type_parameters import alias_substitutions
 
 T = TypeVar('T')
 T1 = TypeVar('T1')
