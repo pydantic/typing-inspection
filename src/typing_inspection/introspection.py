@@ -9,7 +9,7 @@ from dataclasses import InitVar
 from enum import Enum, IntEnum, auto
 from typing import Any, Literal, NamedTuple, TypeAlias, cast
 
-from typing_extensions import assert_never, get_args, get_origin  # noqa: UP035
+from typing_extensions import Sentinel, assert_never, get_args, get_origin  # noqa: UP035
 
 from . import typing_objects
 
@@ -360,27 +360,14 @@ class ForbiddenQualifier(Exception):
         self.qualifier = qualifier
 
 
-class _UnknownTypeEnum(Enum):
-    UNKNOWN = auto()
-
-    def __str__(self) -> str:
-        return 'UNKNOWN'
-
-    def __repr__(self) -> str:
-        return '<UNKNOWN>'
-
-
-UNKNOWN = _UnknownTypeEnum.UNKNOWN
+UNKNOWN = Sentinel('UNKNOWN')
 """A sentinel value used when no [type expression][] is present."""
-
-_UnknownType: TypeAlias = Literal[_UnknownTypeEnum.UNKNOWN]
-"""The type of the [`UNKNOWN`][typing_inspection.introspection.UNKNOWN] sentinel value."""
 
 
 class InspectedAnnotation(NamedTuple):
     """The result of the inspected annotation."""
 
-    type: Any | _UnknownType
+    type: Any | UNKNOWN
     """The final [type expression][], with [type qualifiers][type qualifier] and annotated metadata stripped.
 
     If no type expression is available, the [`UNKNOWN`][typing_inspection.introspection.UNKNOWN] sentinel

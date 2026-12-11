@@ -10,11 +10,6 @@ import typing_extensions as t_e
 from typing_inspection.introspection import UNKNOWN, AnnotationSource, ForbiddenQualifier, inspect_annotation
 
 
-def test_unknown_repr() -> None:
-    assert str(UNKNOWN) == 'UNKNOWN'
-    assert repr(UNKNOWN) == '<UNKNOWN>'
-
-
 _all_qualifiers: list[Any] = [
     t_e.ClassVar[int],
     t_e.Final[int],
