@@ -144,8 +144,6 @@ if sys.version_info >= (3, 12):
 )
 def test_is_typealiastype(type_alias_type: TypeAliasType) -> None:
     assert typing_objects.is_typealiastype(type_alias_type)
-
-    # See Python 3.10 comment in the implementation:
     assert not typing_objects.is_typealiastype(type_alias_type[int])
 
 
@@ -161,17 +159,13 @@ def test_is_typevar(type_var: TypeVar) -> None:
     assert typing_objects.is_typevar(type_var)
 
 
+TypingTypeVarTuple = typing.TypeVarTuple('TypingTypeVarTuple')
 TypingExtensionsTypeVarTuple = typing_extensions.TypeVarTuple('TypingExtensionsTypeVarTuple')
-
-type_var_tuples: list[TypeVarTuple] = [TypingExtensionsTypeVarTuple]
-if sys.version_info >= (3, 11):
-    TypingTypeVarTuple = typing.TypeVarTuple('TypingTypeVarTuple')
-    type_var_tuples.append(TypingTypeVarTuple)
 
 
 @pytest.mark.parametrize(
     'type_var_tuple',
-    type_var_tuples,
+    [TypingTypeVarTuple, TypingExtensionsTypeVarTuple],
 )
 def test_is_typevartuple(type_var_tuple: TypeVarTuple) -> None:
     assert typing_objects.is_typevartuple(type_var_tuple)
@@ -194,11 +188,8 @@ def test_is_deprecated(deprecated: deprecated) -> None:
 
 
 @pytest.mark.skipif(
-    sys.version_info < (3, 10) or sys.version_info >= (3, 14),
-    reason=(
-        '`types.UnionType` is only available in Python 3.10. '
-        'In Python 3.14, `typing.Union` is an alias for `types.UnionType`.'
-    ),
+    sys.version_info >= (3, 14),
+    reason='In Python 3.14, `typing.Union` is an alias for `types.UnionType`.',
 )
 def test_is_union_does_not_match_uniontype() -> None:
     assert not typing_objects.is_union(types.UnionType)

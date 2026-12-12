@@ -12,11 +12,11 @@ import sys
 import typing
 import warnings
 from textwrap import dedent
-from types import FunctionType, GenericAlias, NoneType
-from typing import Any, Final
+from types import FunctionType, NoneType
+from typing import Any, Final, LiteralString
 
 import typing_extensions
-from typing_extensions import LiteralString, TypeAliasType, TypeIs, deprecated
+from typing_extensions import TypeIs, deprecated
 
 __all__ = (
     'DEPRECATED_ALIASES',
@@ -54,8 +54,6 @@ __all__ = (
     'is_union',
     'is_unpack',
 )
-
-_IS_PY310 = sys.version_info[:2] == (3, 10)
 
 
 def _compile_identity_check_function(member: LiteralString, function_name: LiteralString) -> FunctionType:
@@ -493,19 +491,8 @@ True
 ```
 """
 
-_is_typealiastype_inner = _compile_isinstance_check_function('TypeAliasType', '_is_typealiastype_inner')
 
-
-if _IS_PY310:
-    # Parameterized PEP 695 type aliases are instances of `types.GenericAlias` in typing_extensions>=4.13.0.
-    # On Python 3.10, with `Alias[int]` being such an instance of `GenericAlias`,
-    # `isinstance(Alias[int], TypeAliasType)` returns `True`.
-    # See https://github.com/python/cpython/issues/89828.
-    def is_typealiastype(obj: Any, /) -> 'TypeIs[TypeAliasType]':
-        return type(obj) is not GenericAlias and _is_typealiastype_inner(obj)
-else:
-    is_typealiastype = _compile_isinstance_check_function('TypeAliasType', 'is_typealiastype')
-
+is_typealiastype = _compile_isinstance_check_function('TypeAliasType', 'is_typealiastype')
 is_typealiastype.__doc__ = """
 Return whether the argument is a [`TypeAliasType`][typing.TypeAliasType] instance.
 
