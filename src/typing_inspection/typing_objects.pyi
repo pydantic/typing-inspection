@@ -7,7 +7,7 @@ The provided functions in this module check against both the [`typing`][] and [`
 variants, if they exists and are different.
 """
 
-import sys
+from types import NoneType
 from typing import Any, Final, ForwardRef, NewType, TypeVar
 
 from typing_extensions import ParamSpec, ParamSpecArgs, ParamSpecKwargs, TypeAliasType, TypeIs, TypeVarTuple, deprecated
@@ -48,10 +48,6 @@ __all__ = [
     'is_unpack',
 ]
 
-if sys.version_info >= (3, 10):
-    from types import NoneType
-else:
-    NoneType = type(None)
 
 def is_annotated(obj: Any, /) -> bool:
     """
