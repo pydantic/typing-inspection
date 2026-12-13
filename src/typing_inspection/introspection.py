@@ -100,9 +100,115 @@ def _literal_type_check(value: Any, /) -> None:
         raise TypeError(f'{value} is not a valid literal value, must be one of: int, bytes, str, Enum, None.')
 
 
-def _unpack_type_alias_chain(alias: Any, /) -> Any:
-    value = alias.__value__
-    return _unpack_type_alias_chain(value) if typing_objects.is_typealiastype(value) else value
+def _deduplicate_literal_values(values_and_type: list[tuple[Any, type[Any]]], /) -> list[tuple[Any, type[Any]]]:
+    try:
+        return list(dict.fromkeys(values_and_type))
+    except TypeError:
+        # Unhashable parameters, the Python implementation allows them
+        return values_and_type
+
+
+def _unpack_type_alias_chain(alias: Any, /, seen: frozenset[int] = frozenset()) -> tuple[Any, frozenset[int]] | None:
+    visited = seen
+    cur = alias
+    while typing_objects.is_typealiastype(cur):
+        alias_id = id(cur)
+        if alias_id in visited:
+            return None
+        visited = visited | {alias_id}
+        cur = cur.__value__
+    return cur, visited
+
+
+def _unpack_literal_alias(
+    value: Any,
+    /,
+    *,
+    type_check: bool,
+    unpack_type_aliases: Literal['lenient', 'eager'],
+    seen: frozenset[int],
+) -> list[tuple[Any, type[Any]]] | None:
+    if typing_objects.is_typealiastype(value):
+        try:
+            chain = _unpack_type_alias_chain(value, seen)
+        except NameError:
+            if unpack_type_aliases == 'eager':
+                raise
+            if type_check:
+                _literal_type_check(value)
+            return [(value, type(value))]
+        if chain is None:
+            return None
+        inner, next_seen = chain
+        return _unpack_literal_alias(
+            inner, type_check=type_check, unpack_type_aliases=unpack_type_aliases, seen=next_seen
+        )
+
+    if value is None or value is typing_objects.NoneType:
+        return [(None, typing_objects.NoneType)]
+
+    origin = get_origin(value)
+    result: list[tuple[Any, type[Any]]] | None = None
+    if typing_objects.is_literal(origin):
+        result = _collect_literal_values(
+            value, type_check=type_check, unpack_type_aliases=unpack_type_aliases, seen=seen
+        )
+    elif typing_objects.is_annotated(origin):
+        result = _unpack_literal_alias(
+            value.__origin__, type_check=type_check, unpack_type_aliases=unpack_type_aliases, seen=seen
+        )
+    elif is_union_origin(origin):
+        members: list[tuple[Any, type[Any]]] = []
+        valid = True
+        for union_arg in get_args(value):
+            unpacked = _unpack_literal_alias(
+                union_arg, type_check=type_check, unpack_type_aliases=unpack_type_aliases, seen=seen
+            )
+            if unpacked is None:
+                valid = False
+                if unpack_type_aliases != 'eager':
+                    break
+            elif valid:
+                members.extend(unpacked)
+        result = _deduplicate_literal_values(members) if valid else None
+
+    return result
+
+
+def _collect_literal_values(
+    annotation: Any,
+    /,
+    *,
+    type_check: bool,
+    unpack_type_aliases: Literal['lenient', 'eager'],
+    seen: frozenset[int],
+) -> list[tuple[Any, type[Any]]]:
+    values_and_type: list[tuple[Any, type[Any]]] = []
+
+    for arg in annotation.__args__:
+        # Note: we could also check for generic aliases with a type alias as an origin.
+        # However, it is very unlikely that this happens as type variables can't appear in
+        # `Literal` forms, so the only valid (but unnecessary) use case would be something like:
+        # `type Test[T] = Literal['a']` (and then use `Test[SomeType]`).
+        if typing_objects.is_typealiastype(arg):
+            unpacked = _unpack_literal_alias(
+                arg, type_check=type_check, unpack_type_aliases=unpack_type_aliases, seen=seen
+            )
+            if unpacked is not None:
+                values_and_type.extend(unpacked)
+            else:
+                if type_check:
+                    _literal_type_check(arg)
+                values_and_type.append((arg, type(arg)))
+        else:
+            if type_check:
+                _literal_type_check(arg)
+            if arg is typing_objects.NoneType:
+                values_and_type.append((None, typing_objects.NoneType))
+            else:
+                values_and_type.append((arg, type(arg)))  # pyright: ignore[reportUnknownArgumentType]
+
+    return _deduplicate_literal_values(values_and_type)
 
 
 def get_literal_values(
@@ -190,43 +296,10 @@ def get_literal_values(
             return
 
         # We'll need to manually deduplicate parameters, see the `Literal` implementation in `typing`.
-        values_and_type: list[tuple[Any, type[Any]]] = []
-
-        for arg in annotation.__args__:
-            # Note: we could also check for generic aliases with a type alias as an origin.
-            # However, it is very unlikely that this happens as type variables can't appear in
-            # `Literal` forms, so the only valid (but unnecessary) use case would be something like:
-            # `type Test[T] = Literal['a']` (and then use `Test[SomeType]`).
-            if typing_objects.is_typealiastype(arg):
-                try:
-                    alias_value = _unpack_type_alias_chain(arg)
-                except NameError:
-                    if unpack_type_aliases == 'eager':
-                        raise
-                    # unpack_type_aliases == "lenient":
-                    if type_check:
-                        _literal_type_check(arg)
-                    values_and_type.append((arg, type(arg)))
-                else:
-                    sub_args = get_literal_values(
-                        alias_value, type_check=type_check, unpack_type_aliases=unpack_type_aliases
-                    )
-                    values_and_type.extend((a, type(a)) for a in sub_args)  # pyright: ignore[reportUnknownArgumentType]
-            else:
-                if type_check:
-                    _literal_type_check(arg)
-                if arg is typing_objects.NoneType:
-                    values_and_type.append((None, typing_objects.NoneType))
-                else:
-                    values_and_type.append((arg, type(arg)))  # pyright: ignore[reportUnknownArgumentType]
-
-        try:
-            dct = dict.fromkeys(values_and_type)
-        except TypeError:
-            # Unhashable parameters, the Python implementation allows them
-            yield from (p for p, _ in values_and_type)
-        else:
-            yield from (p for p, _ in dct)
+        values_and_type = _collect_literal_values(
+            annotation, type_check=type_check, unpack_type_aliases=unpack_type_aliases, seen=frozenset()
+        )
+        yield from (p for p, _ in values_and_type)
 
 
 Qualifier: TypeAlias = Literal['required', 'not_required', 'read_only', 'class_var', 'init_var', 'final']
