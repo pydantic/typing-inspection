@@ -560,10 +560,14 @@ def _unpack_annotated_inner(
             # - With `type MyList[T] = Annotated[list[T], ...]`, `MyList[int].__value__ == Annotated[list[T], ...]`.
 
             try:
-                # To do so, we emulate the parameterization of the value with the arguments:
-                # with `type MyList[T] = Annotated[list[T], ...]`, to emulate `MyList[int]`,
-                # we do `Annotated[list[T], ...][int]` (which gives `Annotated[list[T], ...]`):
-                value = value[annotation.__args__]
+                # The alias declares parameters in one order, but its value consumes them
+                # in order of first use (e.g. type Pair[T, U] = Annotated[tuple[U, T], ...]).
+                args = annotation.__args__
+                params = origin.__type_params__
+                if len(params) == len(args) and all(typing_objects.is_typevar(p) for p in params):
+                    bindings = dict(zip(params, args, strict=True))
+                    args = tuple(bindings.get(p, p) for p in getattr(value, '__parameters__', params))
+                value = value[args]
             except TypeError:
                 # Might happen if the type alias is parameterized, but its value doesn't have any
                 # type variables, e.g. `type MyInt[T] = int`.
