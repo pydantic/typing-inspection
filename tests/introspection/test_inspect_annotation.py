@@ -109,6 +109,26 @@ def test_unpack_type_aliases(unpack_mode: Literal['eager', 'lenient']) -> None:
 
 
 T = t.TypeVar('T')
+U = t.TypeVar('U')
+
+ReversedPair = t_e.TypeAliasType('ReversedPair', t.Annotated[tuple[U, T], 'pair'], type_params=(T, U))
+Second = t_e.TypeAliasType('Second', t.Annotated[list[U], 'second'], type_params=(T, U))
+
+
+@pytest.mark.parametrize('unpack_mode', ['eager', 'lenient'])
+def test_alias_parameter_order(unpack_mode: Literal['eager', 'lenient']) -> None:
+    pair = inspect_annotation(
+        ReversedPair[int, str], annotation_source=AnnotationSource.ANY, unpack_type_aliases=unpack_mode
+    )
+    assert pair.type == tuple[str, int]
+    assert pair.metadata == ['pair']
+
+
+def test_unused_alias_parameter() -> None:
+    second = inspect_annotation(Second[int, str], annotation_source=AnnotationSource.ANY, unpack_type_aliases='eager')
+    assert second.type == list[str]
+    assert second.metadata == ['second']
+
 
 FlatList = t_e.TypeAliasType('FlatList', list[T], type_params=(T,))
 InnerList = t_e.TypeAliasType('InnerList', t.Annotated[FlatList[T], 1], type_params=(T,))
